@@ -14,7 +14,7 @@
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -34,6 +34,25 @@ if (shotNames.length < 3 || shotNames.length > 4) {
 }
 if (!existsSync(join(here, 'game', 'index.html'))) {
   console.error('main.ts: game/index.html is missing; the maze game cannot be handed in without its page');
+  process.exit(1);
+}
+// Preflight the two caps a re-render most often breaks, before anything is
+// copied: every screenshot at most 256 KiB, the page itself at most 1 MiB.
+// Naming the offending file and its size beats a dossier refusal after the
+// copy, when the fix (recompress, trim) is no longer obvious.
+const SCREENSHOT_MAX_BYTES = 256 * 1024;
+const oversizedShots = shotNames
+  .map((name) => ({ name, bytes: statSync(join(here, 'screenshots', name)).size }))
+  .filter((shot) => shot.bytes > SCREENSHOT_MAX_BYTES);
+if (oversizedShots.length > 0) {
+  for (const shot of oversizedShots) {
+    console.error(`main.ts: screenshots/${shot.name} is ${shot.bytes} bytes, over the 256 KiB (${SCREENSHOT_MAX_BYTES} byte) screenshot cap; recompress it before handing in`);
+  }
+  process.exit(1);
+}
+const indexBytes = statSync(join(here, 'game', 'index.html')).size;
+if (indexBytes > 1024 * 1024) {
+  console.error(`main.ts: game/index.html is ${indexBytes} bytes, over the 1 MiB page cap; move code into game/src/ modules`);
   process.exit(1);
 }
 

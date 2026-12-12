@@ -4,7 +4,7 @@
 
 import { PLAYER, RULES } from './config.js';
 import { cellAt, findCorridorPath } from './maze.js';
-import { revealAroundPlayer, recordTrailCell, exitUnlocked } from './world.js';
+import { revealAroundPlayer, recordTrailCell, exitUnlocked, spawnBurst, addFloater } from './world.js';
 import { clamp, distanceBetween } from './random.js';
 
 export function updateWorld(state, input, dt) {
@@ -30,6 +30,8 @@ function updateAmbientTimers(state, dt) {
     if (state.sonarPing.age > 1.6) state.sonarPing = null;
   }
   if (state.flashRed > 0) state.flashRed = Math.max(0, state.flashRed - dt * 1.8);
+  if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 3.2);
+  updateEffects(state, dt);
   if (state.banner) {
     state.banner.secondsLeft -= dt;
     if (state.banner.secondsLeft <= 0) state.banner = null;
@@ -37,6 +39,27 @@ function updateAmbientTimers(state, dt) {
   if (state.mode === 'levelComplete') {
     state.levelCompleteTimer -= dt;
   }
+}
+
+// Particles, floating labels and Pip's bubble wake: pure decoration, aged
+// here so render.js only has to paint whatever is still alive.
+function updateEffects(state, dt) {
+  for (const particle of state.particles) {
+    particle.age += dt;
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+    particle.vx *= 1 - dt * 2.4;
+    particle.vy = particle.vy * (1 - dt * 2.4) - dt * 0.7; // buoyancy wins
+  }
+  state.particles = state.particles.filter((particle) => particle.age < particle.life);
+  for (const floater of state.floaters) floater.age += dt;
+  state.floaters = state.floaters.filter((floater) => floater.age < floater.life);
+  for (const bubble of state.bubbles) {
+    bubble.age += dt;
+    bubble.y -= dt * 0.55;
+    bubble.x += Math.sin(bubble.age * 7 + bubble.size * 40) * dt * 0.12;
+  }
+  state.bubbles = state.bubbles.filter((bubble) => bubble.age < bubble.life);
 }
 
 export function updatePlayer(state, input, dt) {
@@ -71,6 +94,19 @@ export function updatePlayer(state, input, dt) {
     player.stepCycle += travelled * 2.4;
     if (Math.floor(player.stepCycle) !== Math.floor(player.stepCycle - travelled * 2.4)) {
       state.events.push('step');
+    }
+    // A wake of bubbles trails the hull, denser while dashing.
+    player.bubbleTimer -= dt;
+    if (player.bubbleTimer <= 0) {
+      player.bubbleTimer = player.dashing ? 0.045 : 0.1;
+      state.bubbles.push({
+        x: player.x - Math.cos(player.facing) * 0.3 + (Math.random() - 0.5) * 0.22,
+        y: player.y - Math.sin(player.facing) * 0.3 + (Math.random() - 0.5) * 0.22,
+        age: 0,
+        life: 0.8 + Math.random() * 0.5,
+        size: 0.05 + Math.random() * 0.07,
+      });
+      if (state.bubbles.length > 90) state.bubbles.shift();
     }
   }
   revealAroundPlayer(state);
@@ -186,7 +222,13 @@ export function checkPearlPickups(state) {
     if (distanceBetween(state.player.x, state.player.y, pearl.x, pearl.y) < 0.52) {
       pearl.collected = true;
       state.pearlsCollectedTotal++;
-      state.events.push(exitUnlocked(state) ? 'gateOpen' : 'pearl');
+      const gateNowOpen = exitUnlocked(state);
+      spawnBurst(state, pearl.x, pearl.y, '#ffd76a', gateNowOpen ? 26 : 16, 1.7);
+      addFloater(state, pearl.x, pearl.y - 0.45, gateNowOpen ? 'GATE OPEN!' : 'PEARL!', '#ffd76a');
+      if (gateNowOpen) {
+        spawnBurst(state, state.exitCell.col + 0.5, state.exitCell.row + 0.5, '#ffc93c', 30, 2.1);
+      }
+      state.events.push(gateNowOpen ? 'gateOpen' : 'pearl');
       state.banner = exitUnlocked(state)
         ? { text: 'THE GATE IS OPEN', sub: 'Swim for the golden light — EXIT', secondsLeft: 2.2 }
         : { text: 'PEARL FOUND', sub: `${state.pearls.filter((p) => !p.collected).length} still hidden in the coral`, secondsLeft: 1.8 };
@@ -219,6 +261,12 @@ export function checkJellyfishStings(state) {
 }
 
 export function stingPlayer(state) {
+  // The jolt and the +12s label land where Pip was stung, before the current
+  // carries him back to the start dock.
+  state.shake = 1;
+  spawnBurst(state, state.player.x, state.player.y, '#ff8fd0', 20, 1.9);
+  addFloater(state, state.player.x, state.player.y - 0.5,
+    `+${RULES.stingPenaltySeconds}s`, '#ff5d5d');
   state.stings++;
   state.runTime += RULES.stingPenaltySeconds;
   state.levelTime += RULES.stingPenaltySeconds;

@@ -63,6 +63,24 @@ function dropStagedMarkers(state, fractions) {
   state.markersLeft = Math.max(0, state.markersLeft - state.markers.length);
 }
 
+// Freeze a short bubble wake behind Pip, as if he has just swum into frame.
+// Positions derive only from his facing, so the staged frame is exact.
+function seedBubbleWake(state) {
+  const { player } = state;
+  state.bubbles = [];
+  for (let i = 0; i < 8; i++) {
+    const back = 0.38 + i * 0.17;
+    const side = Math.sin(i * 1.9) * 0.16;
+    state.bubbles.push({
+      x: player.x - Math.cos(player.facing) * back - Math.sin(player.facing) * side,
+      y: player.y - Math.sin(player.facing) * back + Math.cos(player.facing) * side - i * 0.035,
+      age: 0.12 + i * 0.09,
+      life: 1.15,
+      size: 0.055 + (i % 3) * 0.022,
+    });
+  }
+}
+
 function collectPearls(state, count, totalBeforeDepth) {
   state.pearls.forEach((pearl, i) => {
     pearl.collected = i < count;
@@ -73,20 +91,35 @@ function collectPearls(state, count, totalBeforeDepth) {
 function stageCoverShot(state) {
   setupDepth(state, 2); // Depth 3, The Coral Choir
   state.mode = 'playing';
-  swimAlongSolution(state, 0.44, 3);
+  // Pip has already charted most of the choir — bottom shore, east wall and
+  // the northern galleries — and doubled back for the last pearl, so the
+  // sonar map reads as a real, well-spread 58% instead of one corner blob.
+  swimAlongSolution(state, 0.68, 3);
   collectPearls(state, 1, 3); // one found, one still glowing in the coral
-  dropStagedMarkers(state, [0.18, 0.36]);
-  placeJellyfishOnRoute(state, [0.68, 0.3]);
+  dropStagedMarkers(state, [0.1, 0.36, 0.58]);
+  // One sentry drifts two corridors from Pip's pearl run; the other guards
+  // the eastern galleries.
+  placeJellyfishOnRoute(state, [0.24, 0.55]);
   // An earlier sonar ping charted the gate and the remaining pearl.
   revealCellsAround(state, state.exitCell.col, state.exitCell.row, 1);
   for (const pearl of state.pearls) {
     if (!pearl.collected) revealCellsAround(state, pearl.col, pearl.row, 1);
   }
-  state.runTime = 167;
-  state.levelTime = 74;
-  state.steps = 412;
-  state.distanceWalked = 206;
-  state.player.oxygen = 72;
+  // Pip himself: one cell above the last pearl, lamp on it, about to dive.
+  const lastPearl = state.pearls.find((pearl) => !pearl.collected);
+  state.player.x = lastPearl.col + 0.5;
+  state.player.y = lastPearl.row - 0.62;
+  state.player.facing = Math.PI / 2; // straight down at the pearl
+  state.player.stepCycle = 0.7;
+  state.player.lastCellKey = `${lastPearl.col},${lastPearl.row - 1}`;
+  state.trail.push({ col: lastPearl.col, row: lastPearl.row - 1 });
+  revealAroundPlayer(state);
+  seedBubbleWake(state);
+  state.runTime = 214;
+  state.levelTime = 96;
+  state.steps = 538;
+  state.distanceWalked = 269;
+  state.player.oxygen = 66;
   state.sonarCooldown = 0;
   state.banner = null;
 }
@@ -117,6 +150,7 @@ function stageDeepShot(state) {
     if (!pearl.collected) revealCellsAround(state, pearl.col, pearl.row, 1);
   }
   // Freeze mid-ping: rings expanding, bearing arrow up, map flashing.
+  seedBubbleWake(state);
   state.sonarPing = { x: state.player.x, y: state.player.y, age: 0.55 };
   state.sonarCooldown = 5.4;
   state.sonarRevealUntil = FROZEN_TIME + 2;

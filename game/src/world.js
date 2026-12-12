@@ -38,6 +38,10 @@ export function createRun(seed) {
     sonarRevealUntil: 0,
     banner: null, // { text, sub, until }
     flashRed: 0,
+    shake: 0, // 1 on a sting, decays fast; render turns it into a small jolt
+    particles: [], // { x, y, vx, vy, age, life, size, colour } in cell units
+    floaters: [], // { x, y, text, colour, age, life } rising labels (+12s, PEARL!)
+    bubbles: [], // Pip's wake: { x, y, age, life, size }
     levelCompleteTimer: 0,
     events: [], // sound cues drained by main.js each frame
     frozenTime: null, // set by shots.js so staged screenshots are deterministic
@@ -78,6 +82,10 @@ export function setupDepth(state, levelIndex) {
 
   state.jellyfish = spawnJellyfish(state, level, mazeSeed);
   state.markers = [];
+  state.particles = [];
+  state.floaters = [];
+  state.bubbles = [];
+  state.shake = 0;
   state.markersLeft = level.markers;
   state.explored = new Set();
   state.trail = [];
@@ -93,6 +101,7 @@ export function setupDepth(state, levelIndex) {
     invulnerable: 0,
     slowed: 0,
     stepCycle: 0,
+    bubbleTimer: 0,
     lastCellKey: '',
   };
   revealAroundPlayer(state);
@@ -267,3 +276,30 @@ export function playerCell(state) {
 }
 
 export { deadEndCells };
+
+// A burst of sparks at a cell position (pearl pickup, gate opening, sting).
+// Velocities fan out deterministically from the burst size so replays of the
+// same moment look the same; entities.js ages and culls them.
+export function spawnBurst(state, x, y, colour, count = 16, speed = 1.6) {
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.35;
+    const pace = speed * (0.45 + ((i * 37) % 10) / 14);
+    state.particles.push({
+      x, y,
+      vx: Math.cos(angle) * pace,
+      vy: Math.sin(angle) * pace - 0.55, // sparks drift up like everything here
+      age: 0,
+      life: 0.55 + ((i * 53) % 10) / 22,
+      size: 0.045 + ((i * 29) % 10) / 160,
+      colour,
+    });
+  }
+  if (state.particles.length > 220) state.particles.splice(0, state.particles.length - 220);
+}
+
+// A short label that floats up from where something happened: +12s on a sting,
+// PEARL! on a pickup, GATE OPEN! when the last pearl unchains the exit.
+export function addFloater(state, x, y, text, colour) {
+  state.floaters.push({ x, y, text, colour, age: 0, life: 1.25 });
+  if (state.floaters.length > 6) state.floaters.shift();
+}
